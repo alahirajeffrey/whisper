@@ -26,6 +26,7 @@ export default defineSchema({
     createdAt: v.number(),
     body: v.string(),
     category: v.string(),
+    imageStorageId: v.optional(v.id("_storage")),
     likeCount: v.number(),
     commentCount: v.number(),
   })
