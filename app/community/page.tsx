@@ -14,6 +14,53 @@ import type { Id } from "@/convex/_generated/dataModel";
 import { api } from "@/convex/_generated/api";
 import { useRouter } from "next/navigation";
 
+const MAX_IMAGE_BYTES = 3 * 1024 * 1024;
+const MAX_SOURCE_IMAGE_BYTES = 15 * 1024 * 1024;
+const allowedImageTypes = ["image/jpeg", "image/png", "image/webp"];
+
+async function compressImage(file: File): Promise<File> {
+  const extension = file.name.split(".").pop()?.toLowerCase();
+  const expectedType = extension === "jpg" || extension === "jpeg"
+    ? "image/jpeg"
+    : extension === "png"
+      ? "image/png"
+      : extension === "webp"
+        ? "image/webp"
+        : null;
+  if (!expectedType || (file.type && file.type !== expectedType)) {
+    throw new Error("Choose a JPEG, PNG, or WebP image.");
+  }
+  if (file.size > MAX_SOURCE_IMAGE_BYTES) {
+    throw new Error("Images must be 15 MB or smaller before compression.");
+  }
+
+  const bitmap = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    let scale = Math.min(1, 2400 / Math.max(bitmap.width, bitmap.height));
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("Image compression is unavailable in this browser.");
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const quality = Math.max(0.42, 0.86 - attempt * 0.055);
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, "image/webp", quality),
+      );
+      if (blob && blob.size <= MAX_IMAGE_BYTES) {
+        const compressed = new File([blob], "whisper-image.webp", { type: blob.type });
+        if (!allowedImageTypes.includes(compressed.type)) break;
+        return compressed;
+      }
+      if (attempt >= 4) scale *= 0.82;
+    }
+    throw new Error("This image could not be compressed to 3 MB. Choose a smaller image.");
+  } finally {
+    bitmap.close();
+  }
+}
+
 const avatarColors = [
   { id: "sky", label: "Sky blue", value: "#8bbcff" },
   { id: "violet", label: "Soft violet", value: "#a89af5" },
@@ -236,6 +283,7 @@ function PostCard({
     _creationTime: number;
     body: string;
     category: string;
+    imageUrl: string | null;
     likeCount: number;
     commentCount: number;
     author: { nickname: string; avatarColor: string | null };
@@ -287,6 +335,10 @@ function PostCard({
         <span className="community-category">{categoryLabel}</span>
       </div>
       <p className="community-post-body">{post.body}</p>
+      {post.imageUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="community-post-image" src={post.imageUrl} alt="Image shared anonymously" />
+      )}
       <div className="community-post-actions">
         <button
           className={`community-action${post.viewer.liked ? " selected" : ""}`}
@@ -341,6 +393,7 @@ export default function CommunityPage() {
   const [category, setCategory] = useState("all");
   const [section, setSection] = useState<"community" | "saved">("community");
   const [body, setBody] = useState("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [postCategory, setPostCategory] = useState("");
   const [composerError, setComposerError] = useState("");
   const [isPosting, setIsPosting] = useState(false);
@@ -350,6 +403,7 @@ export default function CommunityPage() {
   const [profileError, setProfileError] = useState("");
   const [isSavingProfile, setIsSavingProfile] = useState(false);
   const createPost = useMutation(api.posts.create);
+  const generateUploadUrl = useMutation(api.posts.generateUploadUrl);
   const savePublicProfile = useMutation(api.users.savePublicProfile);
   const communityPosts = usePaginatedQuery(
     api.posts.list,
@@ -411,8 +465,25 @@ export default function CommunityPage() {
     setComposerError("");
     setIsPosting(true);
     try {
-      await createPost({ body, category: activePostCategory });
+      let imageStorageId: Id<"_storage"> | undefined;
+      if (imageFile) {
+        const compressed = await compressImage(imageFile);
+        const uploadUrl = await generateUploadUrl({});
+        const response = await fetch(uploadUrl, {
+          method: "POST",
+          headers: { "Content-Type": compressed.type },
+          body: compressed,
+        });
+        if (!response.ok) throw new Error("Image upload failed. Please try again.");
+        const result = (await response.json()) as { storageId?: Id<"_storage"> };
+        if (!result.storageId) throw new Error("Image upload failed. Please try again.");
+        imageStorageId = result.storageId;
+      }
+      await createPost({ body, category: activePostCategory, imageStorageId });
       setBody("");
+      setImageFile(null);
+      const imageInput = document.getElementById("community-image") as HTMLInputElement | null;
+      if (imageInput) imageInput.value = "";
       setCategory("all");
       setSection("community");
     } catch (submitError) {
@@ -617,7 +688,47 @@ export default function CommunityPage() {
               placeholder="You can say it here…"
               required
             />
-            <div className="community-composer-footer">
+            <div className="community-image-picker">
+              <input
+                id="community-image"
+                type="file"
+                tabIndex={-1}
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(event) => {
+                  const selected = event.currentTarget.files?.[0] ?? null;
+                  if (!selected) return;
+                  const extension = selected.name.split(".").pop()?.toLowerCase();
+                  const expectedType = extension === "jpg" || extension === "jpeg"
+                    ? "image/jpeg"
+                    : extension === "png"
+                      ? "image/png"
+                      : extension === "webp"
+                        ? "image/webp"
+                        : null;
+                  if (!expectedType || (selected.type && selected.type !== expectedType)) {
+                    setImageFile(null);
+                    event.currentTarget.value = "";
+                    setComposerError("Choose a JPEG, PNG, or WebP image file.");
+                    return;
+                  }
+                  if (selected && selected.size > MAX_SOURCE_IMAGE_BYTES) {
+                    setImageFile(null);
+                    event.currentTarget.value = "";
+                    setComposerError("This image is too large. Choose an image smaller than 15 MB.");
+                    return;
+                  }
+                  setImageFile(selected);
+                  setComposerError("");
+                }}
+              />
+              <button
+                className="community-image-add"
+                type="button"
+                onClick={() => document.getElementById("community-image")?.click()}
+              >
+                <span aria-hidden="true">＋</span>
+                {imageFile ? "Change image" : "Add image"}
+              </button>
               <label className="community-category-select">
                 Category
                 <select
@@ -632,6 +743,25 @@ export default function CommunityPage() {
                   ))}
                 </select>
               </label>
+              {imageFile && (
+                <span className="community-image-selected">
+                  <span aria-hidden="true">▧</span>
+                  <span className="community-image-name">{imageFile.name}</span>
+                  <button
+                    type="button"
+                    aria-label="Remove selected image"
+                    onClick={() => {
+                      setImageFile(null);
+                      const input = document.getElementById("community-image") as HTMLInputElement | null;
+                      if (input) input.value = "";
+                    }}
+                  >
+                    Remove
+                  </button>
+                </span>
+              )}
+            </div>
+            <div className="community-composer-footer">
               <span>{body.length}/2000</span>
               <button
                 type="submit"
