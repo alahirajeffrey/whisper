@@ -1473,6 +1473,93 @@ h1 em {
 .community-reply-form input::placeholder {
   color: var(--community-subtle);
 }
+.community-image-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px 12px;
+  padding-top: 14px;
+  color: var(--community-subtle);
+  font-size: 10px;
+}
+.community-image-picker input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  clip-path: inset(50%);
+}
+.community-image-add {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  min-height: 35px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  color: #101a2b;
+  background: var(--community-accent);
+  font-size: 10px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 140ms ease;
+}
+.community-image-add:hover {
+  background: #b3d1fa;
+}
+.community-image-add span {
+  color: inherit;
+  font-size: 15px;
+  line-height: 1;
+}
+.community-image-selected {
+  display: flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--community-line);
+  border-radius: 7px;
+  color: var(--community-muted);
+  background: var(--community-input);
+}
+.community-image-selected > span:first-child {
+  color: var(--community-accent);
+  font-size: 13px;
+}
+.community-image-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.community-image-selected button {
+  flex-shrink: 0;
+  padding: 2px 0 2px 8px;
+  margin-left: auto;
+  border: 0;
+  color: var(--community-subtle);
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.community-image-selected button:hover {
+  color: var(--community-text);
+}
+.community-post-image {
+  display: block;
+  width: 100%;
+  max-height: 520px;
+  margin: 14px 0 16px;
+  border-radius: 9px;
+  object-fit: contain;
+  background: var(--community-raised);
+}
 .community-composer-footer {
   display: flex;
   align-items: center;
@@ -1876,12 +1963,10 @@ h1 em {
     flex-wrap: wrap;
   }
   .community-category-select {
-    width: 100%;
-    justify-content: space-between;
+    width: auto;
   }
   .community-category-select select {
-    flex: 1;
-    max-width: 70%;
+    max-width: 165px;
   }
   .community-post {
     padding: 14px 13px 11px;
