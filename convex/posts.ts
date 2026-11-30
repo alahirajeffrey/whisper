@@ -15,6 +15,7 @@ const postResultValidator = v.object({
   _creationTime: v.number(),
   body: v.string(),
   category: v.string(),
+  imageUrl: v.union(v.string(), v.null()),
   likeCount: v.number(),
   commentCount: v.number(),
   author: v.object({
@@ -64,6 +65,7 @@ async function publicPost(ctx: QueryCtx, post: Doc<"posts">, tokenIdentifier: st
     _creationTime: post._creationTime,
     body: post.body,
     category: post.category,
+    imageUrl: post.imageStorageId ? await ctx.storage.getUrl(post.imageStorageId) : null,
     likeCount: post.likeCount,
     commentCount: post.commentCount,
     author: {
@@ -98,8 +100,17 @@ export const list = query({
   },
 });
 
+export const generateUploadUrl = mutation({
+  args: {},
+  returns: v.string(),
+  handler: async (ctx) => {
+    await requireProfile(ctx);
+    return await ctx.storage.generateUploadUrl();
+  },
+});
+
 export const create = mutation({
-  args: { body: v.string(), category: v.string() },
+  args: { body: v.string(), category: v.string(), imageStorageId: v.optional(v.id("_storage")) },
   returns: v.id("posts"),
   handler: async (ctx, args) => {
     const { identity, profile } = await requireProfile(ctx);
@@ -109,12 +120,22 @@ export const create = mutation({
     }
     if (!isCuratedCategory(args.category)) throw new Error("Unknown category.");
 
+    if (args.imageStorageId) {
+      const image = await ctx.db.system.get("_storage", args.imageStorageId);
+      if (!image) throw new Error("Uploaded image was not found. Please try again.");
+      if (image.size > 3 * 1024 * 1024) throw new Error("Images must be 3 MB or smaller.");
+      if (!image.contentType || !["image/jpeg", "image/png", "image/webp"].includes(image.contentType)) {
+        throw new Error("Upload a JPEG, PNG, or WebP image.");
+      }
+    }
+
     return await ctx.db.insert("posts", {
       authorProfileId: profile._id,
       authorTokenIdentifier: identity.tokenIdentifier,
       createdAt: Date.now(),
       body,
       category: args.category,
+      ...(args.imageStorageId ? { imageStorageId: args.imageStorageId } : {}),
       likeCount: 0,
       commentCount: 0,
     });
